@@ -1,0 +1,307 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 180 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidSlug(val) {
+      return val is string && val.size() >= 1 && val.size() <= 120 && val.matches('^[a-z0-9-]+$');
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 200));
+    }
+
+    // Allows empty string, single-slash internal paths (blocking protocol-relative //),
+    // or strictly HTTPS external URLs (blocking javascript:, data:, and http:).
+    function isSafeUrl(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^/[^/].*') || val.matches('^https://.+'));
+    }
+
+    function isSafeColor(val) {
+      return val is string
+        && val.size() <= 32
+        && val.matches('^#[0-9a-fA-F]{3,8}$');
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'rohit331759@gmail.com'
+          || exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (synchronized with firebase-blueprint.json)
+    // ------------------------------------------------------------------
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'category', 'summary', 'description',
+          'thumbnailUrl', 'liveDemoUrl', 'features',
+          'isFeatured', 'isDemoConcept', 'isPublished',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'category', 'summary', 'description',
+          'thumbnailUrl', 'liveDemoUrl', 'features',
+          'isFeatured', 'isDemoConcept', 'isPublished',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidSlug(data.slug)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category in ['Restaurants', 'Business', 'E-commerce', 'Portfolio', 'Creative', 'Landing Pages']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 3000
+        && isSafeUrl(data.thumbnailUrl, 1000)
+        && isSafeUrl(data.liveDemoUrl, 500)
+        && isValidStringArray(data.features, 12)
+        && data.isFeatured is bool
+        && data.isDemoConcept is bool
+        && data.isPublished is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPalette(palette) {
+      return palette is map
+        && palette.keys().hasAll(['bg', 'surface', 'accent', 'ink'])
+        && palette.keys().hasOnly(['bg', 'surface', 'accent', 'ink'])
+        && isSafeColor(palette.bg)
+        && isSafeColor(palette.surface)
+        && isSafeColor(palette.accent)
+        && isSafeColor(palette.ink);
+    }
+
+    function isValidTemplate(data) {
+      return data.keys().hasAll([
+          'slug', 'name', 'categoryGroup', 'subCategory', 'shortDescription',
+          'previewImageUrl', 'previewUrl', 'themePalette', 'features',
+          'layoutStyle', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'name', 'categoryGroup', 'subCategory', 'shortDescription',
+          'previewImageUrl', 'previewUrl', 'themePalette', 'features',
+          'layoutStyle', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidSlug(data.slug)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.categoryGroup in ['Restaurant', 'Business', 'E-commerce', 'Personal', 'Other']
+        && data.subCategory is string && data.subCategory.size() >= 1 && data.subCategory.size() <= 80
+        && data.shortDescription is string && data.shortDescription.size() >= 1 && data.shortDescription.size() <= 400
+        && isSafeUrl(data.previewImageUrl, 1000)
+        && isSafeUrl(data.previewUrl, 500)
+        && isValidPalette(data.themePalette)
+        && isValidStringArray(data.features, 12)
+        && data.layoutStyle is string && data.layoutStyle.size() >= 1 && data.layoutStyle.size() <= 60
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll([
+          'fullName', 'businessName', 'email', 'whatsappNumber',
+          'websiteType', 'selectedTemplate', 'budget', 'projectDescription',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName', 'businessName', 'email', 'whatsappNumber',
+          'websiteType', 'selectedTemplate', 'budget', 'projectDescription',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.businessName is string && data.businessName.size() <= 140
+        && isValidEmail(data.email)
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 30
+        && data.websiteType is string && data.websiteType.size() >= 1 && data.websiteType.size() <= 100
+        && data.selectedTemplate is string && data.selectedTemplate.size() <= 120
+        && data.budget in [
+          'Under ₹2,000',
+          '₹2,000–₹5,000',
+          '₹5,000–₹10,000',
+          '₹10,000–₹20,000',
+          '₹20,000+'
+        ]
+        && data.projectDescription is string && data.projectDescription.size() >= 10 && data.projectDescription.size() <= 2500
+        && data.status in ['New', 'Contacted', 'Proposal Sent', 'Closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.role in ['admin', 'owner']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'brandName', 'tagline', 'contactEmail',
+          'whatsappNumber', 'location', 'siteUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandName', 'tagline', 'contactEmail',
+          'whatsappNumber', 'location', 'siteUrl', 'updatedAt'
+        ])
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
+        && data.tagline is string && data.tagline.size() <= 160
+        && isValidEmail(data.contactEmail)
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 30
+        && data.location is string && data.location.size() <= 140
+        && isSafeUrl(data.siteUrl, 250)
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /projects/{projectId} — Public read for published; Admin-only write
+    // ------------------------------------------------------------------
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && ((resource != null && existing().isPublished == true) || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'category', 'summary', 'description',
+          'thumbnailUrl', 'liveDemoUrl', 'features',
+          'isFeatured', 'isDemoConcept', 'isPublished', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(projectId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /templates/{templateId} — Public read for active; Admin-only write
+    // ------------------------------------------------------------------
+    match /templates/{templateId} {
+      allow get: if isValidId(templateId) && ((resource != null && existing().isActive == true) || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(templateId)
+        && isValidTemplate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(templateId)
+        && isValidTemplate(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'name', 'categoryGroup', 'subCategory', 'shortDescription',
+          'previewImageUrl', 'previewUrl', 'themePalette', 'features',
+          'layoutStyle', 'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(templateId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /enquiries/{enquiryId} — PII Isolated: Public create-only; Admin manage
+    // ------------------------------------------------------------------
+    match /enquiries/{enquiryId} {
+      allow get: if isSignedIn() && isValidId(enquiryId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(enquiryId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /adminUsers/{userId} — Allowlist: Self-read & Admin-only mutations
+    // ------------------------------------------------------------------
+    match /adminUsers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /siteSettings/{settingId} — Public get on 'global'; Admin-only writes
+    // ------------------------------------------------------------------
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'global' || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(settingId)
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(settingId)
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brandName', 'tagline', 'contactEmail',
+          'whatsappNumber', 'location', 'siteUrl', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if false;
+    }
+  }
+}
